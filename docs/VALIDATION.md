@@ -6,7 +6,7 @@ The pure Kotlin core has unit tests for a regular window, insufficient samples, 
 
 ## Not yet verified
 
-- Android compilation and installation on a physical device.
+- Android compilation and installation on a physical device (not yet verified).
 - Sensor availability and vendor-specific sampling behaviour.
 - App background/foreground transitions and lifecycle unregistration.
 - Long-running collection, thermal effects and power consumption.
@@ -15,6 +15,7 @@ The pure Kotlin core has unit tests for a regular window, insufficient samples, 
 ## Device test protocol
 
 1. Record device model, Android version, sensor vendor/name, resolution and maximum range.
+2. Confirm that both sensors are detected and that the dashboard sample/event counts increase during collection.
 2. Run stationary and controlled-motion sessions at several requested sampling rates.
 3. Preserve raw timestamped traces locally with explicit consent.
 4. Compare observed intervals, gaps and discontinuities against system logs.
