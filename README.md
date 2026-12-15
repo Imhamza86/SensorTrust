@@ -27,14 +27,14 @@ docs/                Architecture, methodology, validation and privacy notes
 
 ## Current scope
 
-- Android accelerometer and gyroscope acquisition while the app is in the foreground.
+- Foreground Android accelerometer and gyroscope acquisition through `SensorManager`.
 - Timestamped samples and sensor availability reporting.
 - Deterministic quality metrics: sample count, interval regularity, missing/large gaps, magnitude variation and discontinuity indicators.
 - Explainable heuristic reliability score and decision outcome.
 - Local dashboard for the latest analysis window.
 - Unit tests for the pure Kotlin analysis core.
 
-Not yet claimed: calibrated confidence, clinical or safety use, background collection guarantees, cross-device calibration, production SDK/API stability, or physical-device validation.
+Not yet claimed: calibrated confidence, clinical or safety use, background collection guarantees, cross-device calibration, production SDK/API stability, or completed physical-device validation.
 
 ## Build
 
@@ -47,7 +47,7 @@ Open the repository in Android Studio and sync Gradle. From a configured command
 ./gradlew assembleDebug
 ```
 
-The Gradle wrapper JAR is intentionally not committed in this initial scaffold; Android Studio can generate/refresh the wrapper for the installed Gradle distribution. CI will use the Gradle setup action.
+The Gradle wrapper is not yet committed. Use Android Studio's Gradle integration or install Gradle 8.9 locally to run the commands below.
 
 ## Design principles
 
