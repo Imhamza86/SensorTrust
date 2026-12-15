@@ -1,0 +1,53 @@
+name: Bug report
+description: Report a reproducible defect in SensorTrust.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: markdown
+    attributes:
+      value: "Thanks for helping improve SensorTrust. Do not include credentials, personal data or private sensor traces."
+  - type: textarea
+    id: summary
+    attributes:
+      label: What happened?
+      description: A concise description of the observed behaviour.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Steps to reproduce
+      placeholder: "1. Start a collection session…"
+    validations:
+      required: true
+  - type: input
+    id: device
+    attributes:
+      label: Device and model
+    validations:
+      required: true
+  - type: input
+    id: android
+    attributes:
+      label: Android version
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual behaviour
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant redacted logs
+      description: Remove identifiers, tokens and private data.
+    validations:
+      required: false
