@@ -1,5 +1,10 @@
 package dev.sensortrust.app
 
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,10 +22,12 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import dev.sensortrust.core.Decision
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import dev.sensortrust.core.SensorSample
 import dev.sensortrust.core.SignalAnalyzer
-import kotlinx.coroutines.delay
+import java.util.Locale
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -45,19 +52,63 @@ private fun SensorTrustTheme(content: @Composable () -> Unit) {
 
 @Composable
 private fun SensorDashboard() {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val manager = remember(context) { context.getSystemService(Context.SENSOR_SERVICE) as SensorManager }
+    val accelerometer = remember(manager) { manager.getDefaultSensor(Sensor.TYPE_ACCELEROMETER) }
+    val gyroscope = remember(manager) { manager.getDefaultSensor(Sensor.TYPE_GYROSCOPE) }
     var running by remember { mutableStateOf(false) }
-    var tick by remember { mutableIntStateOf(0) }
+    var resumed by remember { mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) }
     var samples by remember { mutableStateOf(emptyList<SensorSample>()) }
-    LaunchedEffect(running) {
-        while (running) {
-            tick++
-            samples = (0 until tick.coerceAtMost(60)).map { i ->
-                val t = i * 20L
-                SensorSample(t * 1_000_000L, 0.12 + kotlin.math.sin(i / 4.0) * 0.02, 0.18, 9.78)
+    var gyroEvents by remember { mutableIntStateOf(0) }
+    var latestGyro by remember { mutableStateOf("—") }
+    var sensorError by remember { mutableStateOf<String?>(null) }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) resumed = true
+            if (event == Lifecycle.Event.ON_PAUSE) resumed = false
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    DisposableEffect(running, resumed, manager, accelerometer, gyroscope) {
+        if (!running || !resumed) {
+            onDispose { }
+        } else if (accelerometer == null) {
+            sensorError = "This device does not expose an accelerometer."
+            onDispose { }
+        } else {
+            sensorError = null
+            val listener = object : SensorEventListener {
+                override fun onSensorChanged(event: SensorEvent) {
+                    when (event.sensor.type) {
+                        Sensor.TYPE_ACCELEROMETER -> {
+                            val values = event.values
+                            if (values.size >= 3) {
+                                val next = SensorSample(event.timestamp, values[0].toDouble(), values[1].toDouble(), values[2].toDouble())
+                                samples = (samples + next).takeLast(300)
+                            }
+                        }
+                        Sensor.TYPE_GYROSCOPE -> {
+                            val values = event.values
+                            if (values.size >= 3) {
+                                gyroEvents++
+                                latestGyro = String.format(Locale.US, "%.2f, %.2f, %.2f rad/s", values[0], values[1], values[2])
+                            }
+                        }
+                    }
+                }
+                override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
             }
-            delay(250)
+            val accelRegistered = manager.registerListener(listener, accelerometer, SensorManager.SENSOR_DELAY_GAME)
+            val gyroRegistered = gyroscope?.let { manager.registerListener(listener, it, SensorManager.SENSOR_DELAY_GAME) } ?: false
+            if (!accelRegistered) sensorError = "Android could not register the accelerometer listener."
+            onDispose { manager.unregisterListener(listener) }
         }
     }
+
     val assessment = remember(samples) { SignalAnalyzer.analyze(samples) }
     LazyColumn(
         modifier = Modifier.fillMaxSize().background(Ink).padding(horizontal = 20.dp),
@@ -73,9 +124,9 @@ private fun SensorDashboard() {
         }
         item {
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                MetricCard("SESSION", if (running) "LIVE DEMO" else "IDLE", Modifier.weight(1f))
-                MetricCard("SAMPLES", samples.size.toString(), Modifier.weight(1f))
-                MetricCard("SENSORS", "SIMULATED", Modifier.weight(1f))
+                MetricCard("SESSION", when { running && resumed -> "COLLECTING"; running -> "PAUSED"; else -> "IDLE" }, Modifier.weight(1f))
+                MetricCard("ACCEL SAMPLES", samples.size.toString(), Modifier.weight(1f))
+                MetricCard("GYRO EVENTS", gyroEvents.toString(), Modifier.weight(1f))
             }
         }
         item {
@@ -84,11 +135,11 @@ private fun SensorDashboard() {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Column(Modifier.weight(1f)) {
                             Text("RELIABILITY INDEX", color = Muted, fontSize = 10.sp, letterSpacing = 1.sp)
-                            Text(if (samples.isEmpty()) "--" else "${assessment.score}", fontSize = 44.sp, fontWeight = FontWeight.SemiBold)
+                            Text(if (samples.isEmpty()) "--" else assessment.score.toString(), fontSize = 44.sp, fontWeight = FontWeight.SemiBold)
                         }
                         DecisionPill(if (samples.isEmpty()) "WAITING" else assessment.decision.name)
                     }
-                    Text("Heuristic score · not a probability", color = Muted, fontSize = 11.sp)
+                    Text("Accelerometer · heuristic score, not a probability", color = Muted, fontSize = 11.sp)
                     Spacer(Modifier.height(16.dp))
                     QualityChart(samples.map { it.magnitude().toFloat() })
                 }
@@ -98,27 +149,39 @@ private fun SensorDashboard() {
             Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
                 Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Text("QUALITY ASSESSMENT", fontWeight = FontWeight.SemiBold)
-                    DetailRow("Median interval", assessment.metrics.medianIntervalMillis?.let { "${"%.1f".format(it)} ms" } ?: "—")
-                    DetailRow("Interval jitter", assessment.metrics.intervalJitterPercent?.let { "${"%.1f".format(it)}%" } ?: "—")
+                    DetailRow("Median interval", assessment.metrics.medianIntervalMillis?.let { String.format(Locale.US, "%.1f ms", it) } ?: "—")
+                    DetailRow("Interval jitter", assessment.metrics.intervalJitterPercent?.let { String.format(Locale.US, "%.1f%%", it) } ?: "—")
                     DetailRow("Large gaps", assessment.metrics.largeGapCount.toString())
                     DetailRow("Invalid samples", assessment.metrics.invalidSampleCount.toString())
-                    Text(if (samples.isEmpty()) "Start the demo stream to inspect the analysis pipeline." else assessment.explanation, color = Muted, fontSize = 12.sp)
+                    Text(if (samples.isEmpty()) "Start collection to inspect real accelerometer readings." else assessment.explanation, color = Muted, fontSize = 12.sp)
+                }
+            }
+        }
+        item {
+            Card(colors = CardDefaults.cardColors(containerColor = Panel), shape = RoundedCornerShape(18.dp)) {
+                Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("HARDWARE", fontWeight = FontWeight.SemiBold)
+                    DetailRow("Accelerometer", accelerometer?.name ?: "Unavailable")
+                    DetailRow("Gyroscope", gyroscope?.name ?: "Unavailable")
+                    Text("Latest gyro: $latestGyro", color = Muted, fontSize = 11.sp)
+                    if (sensorError != null) Text(sensorError!!, color = Color(0xFFFF9C91), fontSize = 12.sp)
                 }
             }
         }
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(onClick = { running = !running; if (!running) { tick = 0; samples = emptyList() } }, modifier = Modifier.weight(1f)) {
-                    Text(if (running) "Stop demo" else "Run demo")
-                }
-                OutlinedButton(onClick = { running = false; tick = 0; samples = emptyList() }, modifier = Modifier.weight(1f)) { Text("Reset") }
+                Button(onClick = {
+                    if (running) running = false
+                    else { samples = emptyList(); gyroEvents = 0; latestGyro = "—"; running = true }
+                }, modifier = Modifier.weight(1f)) { Text(if (running) "Stop collection" else "Start collection") }
+                OutlinedButton(onClick = { running = false; samples = emptyList(); gyroEvents = 0; latestGyro = "—" }, modifier = Modifier.weight(1f)) { Text("Reset") }
             }
             Spacer(Modifier.height(4.dp))
-            Text("DEMO DATA ONLY · LIVE DEVICE SENSOR ACQUISITION IS NOT YET CONNECTED", color = Muted, fontSize = 9.sp, letterSpacing = 0.7.sp)
+            Text("FOREGROUND COLLECTION ONLY · SAMPLES STAY ON DEVICE", color = Muted, fontSize = 9.sp, letterSpacing = 0.7.sp)
         }
         item {
             Text("ENGINE", color = Accent, fontSize = 10.sp, letterSpacing = 1.5.sp)
-            Text("Deterministic Kotlin analysis core · local-only prototype · no network requests", color = Muted, fontSize = 11.sp)
+            Text("Deterministic Kotlin analysis core · no network requests · collection pauses outside foreground", color = Muted, fontSize = 11.sp)
         }
     }
 }
