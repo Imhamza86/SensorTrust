@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
 
 jobs:
-  core-tests:
+  verify:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -15,8 +15,13 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
       - name: Run core unit tests
         run: gradle :core:test
+      - name: Assemble Android debug APK
+        run: gradle :app:assembleDebug
