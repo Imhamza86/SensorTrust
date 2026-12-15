@@ -5,7 +5,7 @@ SensorTrust is split into two boundaries:
 - `core`: pure Kotlin models and deterministic window analysis. No Android framework dependencies.
 - `app`: Android lifecycle, sensor discovery/acquisition, presentation and permission handling.
 
-The current UI is intentionally a **synthetic demonstration stream**. It exercises the analysis core and dashboard without pretending that hardware acquisition is complete. The next implementation milestone replaces the demo source with a foreground `SensorManager` collector while keeping the core API unchanged.
+The app currently connects a foreground `SensorManager` collector to the dashboard. Accelerometer samples are timestamped using Android's monotonic event timestamp and copied into immutable core models; gyroscope readings are displayed separately. Collection unregisters when the app is paused or the user stops the session.
 
 ## Data flow
 
